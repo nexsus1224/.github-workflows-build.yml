@@ -1,0 +1,107 @@
+--- a/src/app/channel_details.c
++++ b/src/app/channel_details.c
+@@ -412,14 +412,9 @@
+                 set_bit(&edit->flag4, FLAG4_BANDWIDTH_25K, on);
+             }
+             break;
+-        case ITEM_STEP: {
+-            int count = (int)vfo_screen_step_count(edit);
+-            int step = (edit->vfo_flag5 >> VFO_STEP_SHIFT) + direction;
+-
+-            step = (step < 0) ? 0 : ((step >= count) ? (count - 1) : step);
+-            edit->vfo_flag5 = (uint8_t)((edit->vfo_flag5 & 0x0F) | (step << VFO_STEP_SHIFT));
++        case ITEM_STEP:
++            vfo_screen_step_change(edit, direction);
+             break;
+-        }
+         case ITEM_TOT:
+             step_value(&edit->tot, direction, 0, TOT_MAX);
+             break;
+--- a/src/app/vfo_screen.c
++++ b/src/app/vfo_screen.c
+@@ -136,12 +136,15 @@
+ 
+ // The same index means another step in USB and LSB: theirs start at 100 Hz, to tune a voice in (#471). 8.33 kHz last
+ // (#636, the stored indexes kept); USB and LSB have no 9th
+-static const uint16_t steps[VFO_SCREEN_STEPS] = {250, 500, 625, 1000, 1250, 2500, 3000, 5000, RADIO_STEP_8K33};
+-static const uint16_t ssb_steps[VFO_SCREEN_STEPS - 1] = {10, 50, 100, 250, 500, 625, 900, 1000};
++// nor 10th. 20 kHz is stored last (index 9) and offered between 12.5 and 25 (step_order)
++static const uint16_t steps[VFO_SCREEN_STEPS] = {250, 500, 625, 1000, 1250, 2500, 3000, 5000, RADIO_STEP_8K33, 2000};
++static const uint16_t ssb_steps[] = {10, 50, 100, 250, 500, 625, 900, 1000};
++#define SSB_STEPS ((int)(sizeof(ssb_steps) / sizeof(ssb_steps[0])))
++static const uint8_t step_order[VFO_SCREEN_STEPS] = {0, 1, 2, 3, 4, 9, 5, 6, 7, 8};
+ 
+ unsigned vfo_screen_step_count(const codeplug_channel_t *v)
+ {
+-    return codeplug_mode_is_ssb(v->mode) ? (VFO_SCREEN_STEPS - 1) : VFO_SCREEN_STEPS;
++    return codeplug_mode_is_ssb(v->mode) ? SSB_STEPS : VFO_SCREEN_STEPS;
+ }
+ 
+ unsigned vfo_screen_step_of(const codeplug_channel_t *v)
+@@ -149,11 +152,31 @@
+     unsigned index = (v->vfo_flag5 >> VFO_STEP_SHIFT) % VFO_SCREEN_STEPS;
+ 
+     if (codeplug_mode_is_ssb(v->mode)) {
+-        return ssb_steps[(index < (VFO_SCREEN_STEPS - 1)) ? index : (VFO_SCREEN_STEPS - 2)];
++        return ssb_steps[(index < SSB_STEPS) ? index : (SSB_STEPS - 1)];
+     }
+     return steps[index];
+ }
+ 
++void vfo_screen_step_change(codeplug_channel_t *v, int direction)
++{
++    int index = (int)((v->vfo_flag5 >> VFO_STEP_SHIFT) % VFO_SCREEN_STEPS);
++    int count = (int)vfo_screen_step_count(v);
++    bool ssb = codeplug_mode_is_ssb(v->mode);
++    int position = 0;
++
++    if (ssb) {
++        position = (index < count) ? index : (count - 1);
++    } else {
++        while (step_order[position] != index) {
++            position++;
++        }
++    }
++    position += direction;
++    position = (position < 0) ? 0 : ((position >= count) ? (count - 1) : position);
++    index = ssb ? position : step_order[position];
++    v->vfo_flag5 = (uint8_t)((v->vfo_flag5 & 0x0F) | (index << VFO_STEP_SHIFT));
++}
++
+ uint32_t vfo_screen_step_frequency(const codeplug_channel_t *v, uint32_t frequency, int steps_count)
+ {
+     unsigned step = vfo_screen_step_of(v);
+@@ -1346,12 +1369,8 @@
+ static void menu_step_change(int direction, uint8_t modifiers)
+ {
+     codeplug_channel_t *v = vfo();
+-    int count = (int)vfo_screen_step_count(v);
+-    int step = (int)((v->vfo_flag5 >> VFO_STEP_SHIFT) % VFO_SCREEN_STEPS) + direction;
+-
+     (void)modifiers;
+-    step = (step < 0) ? 0 : ((step >= count) ? (count - 1) : step);
+-    v->vfo_flag5 = (uint8_t)((v->vfo_flag5 & 0x0F) | (step << VFO_STEP_SHIFT));
++    vfo_screen_step_change(v, direction);
+     changed();
+ }
+ 
+--- a/src/app/vfo_screen.h
++++ b/src/app/vfo_screen.h
+@@ -44,12 +44,14 @@
+ #define VFO_SCREEN_MENU_CHANNEL 36
+ 
+ // The step of a VFO or channel: index (vfo_flag5 >> 4) into the steps (VFO_FREQ_STEP_TABLE); USB and LSB their own
+-#define VFO_SCREEN_STEPS 9
+-// in 10 Hz: 2.5 - 50 kHz and 8.33 (RADIO_STEP_8K33), USB / LSB 0.1 - 10 kHz
++#define VFO_SCREEN_STEPS 10
++// in 10 Hz: 2.5 - 50 kHz, 8.33 (RADIO_STEP_8K33) and 20, USB / LSB 0.1 - 10 kHz
+ unsigned vfo_screen_step_of(const codeplug_channel_t *v);
+-unsigned vfo_screen_step_count(const codeplug_channel_t *v); // the steps its mode offers (USB / LSB: one less)
++unsigned vfo_screen_step_count(const codeplug_channel_t *v); // the steps its mode offers (USB / LSB: 8)
+ // frequency moved by steps of the channel's step; 8.33 kHz: from the channel numbers, a frequency between two first
+ // to the next one that way
++// the step index moved in menu order (20 kHz between 12.5 and 25), stopping at the ends
++void vfo_screen_step_change(codeplug_channel_t *v, int direction);
+ uint32_t vfo_screen_step_frequency(const codeplug_channel_t *v, uint32_t frequency, int steps);
+ void vfo_screen_step_mode_changed(codeplug_channel_t *v, uint8_t old_mode); // to or from USB / LSB: the first step
+ 

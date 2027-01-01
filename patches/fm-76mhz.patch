@@ -1,0 +1,68 @@
+--- a/src/app/fm_radio.c
++++ b/src/app/fm_radio.c
+@@ -28,7 +28,7 @@
+ 
+ /*
+  * OpenDMR, screen: the FM broadcast radio (uiFMRadio.c, docs/manual fm-radio.png): a card with the frequency
+- * large and the RDS station name, the signal (dBm, estimated, and the S meter's bar), the 87 - 108 MHz dial, the RDS
++ * large and the RDS station name, the signal (dBm, estimated, and the S meter's bar), the 76 - 108 MHz dial, the RDS
+  * radio text, stereo in the status bar.
+  *
+  *   rotary, LEFT / RIGHT: 100 kHz steps; # / *: seek up / down; digits: a frequency (999 is 99.9 MHz, 1071 107.1 MHz);
+@@ -171,7 +171,7 @@
+     fm_broadcast_tune(to);
+ }
+ 
+-// The digits typed so far as a frequency: 3 digits (87.0 - 99.9 MHz) or 4 starting with 1 (100.0 - 108.0 MHz);
++// The digits typed so far as a frequency: 3 digits (76.0 - 99.9 MHz) or 4 starting with 1 (100.0 - 108.0 MHz);
+ // 0 while not complete
+ static uint16_t entered_frequency(void)
+ {
+@@ -190,8 +190,8 @@
+ {
+     uint16_t entered;
+ 
+-    if ((digit_count == 0) && (digit != 8) && (digit != 9) && (digit != 1)) {
+-        ui_key_beep(SOUND_ERROR); // a frequency starts with 8, 9 or 1
++    if ((digit_count == 0) && (digit != 7) && (digit != 8) && (digit != 9) && (digit != 1)) {
++        ui_key_beep(SOUND_ERROR); // a frequency starts with 7, 8, 9 or 1
+         return;
+     }
+     digits[digit_count++] = (char)('0' + digit);
+--- a/src/services/fm_broadcast.c
++++ b/src/services/fm_broadcast.c
+@@ -60,9 +60,10 @@
+ #define CTRL_ENABLE     0x0001
+ #define CTRL_ON         (CTRL_DHIZ | CTRL_RDS_EN | CTRL_NEW_METHOD | CTRL_ENABLE) // 32.768 kHz clock: CLK_MODE 000
+ 
+-// REG_CHANNEL: channel in bits 15 - 6, TUNE; band 87 - 108 MHz (00), 100 kHz spacing (00)
++// REG_CHANNEL: channel in bits 15 - 6, TUNE; band 76 - 108 MHz (10, bits 3 - 2), 100 kHz spacing (00)
+ #define CHANNEL_SHIFT 6
+ #define CHANNEL_TUNE  0x0010
++#define CHANNEL_BAND  0x0008
+ // REG_VOLUME: LNAP input (the antenna is there), volume 15 (the volume knob does the rest)
+ #define VOLUME_VALUE 0x888F
+ // REG_STATUS
+@@ -347,7 +348,7 @@
+     }
+     frequency = to;
+     rds_clear();
+-    chip_write(REG_CHANNEL, ((to - FM_BROADCAST_FREQ_MIN) << CHANNEL_SHIFT) | CHANNEL_TUNE);
++    chip_write(REG_CHANNEL, ((to - FM_BROADCAST_FREQ_MIN) << CHANNEL_SHIFT) | CHANNEL_TUNE | CHANNEL_BAND);
+ }
+ 
+ void fm_broadcast_seek(bool up)
+--- a/src/services/fm_broadcast.h
++++ b/src/services/fm_broadcast.h
+@@ -32,9 +32,9 @@
+ #include <stdbool.h>
+ #include <stdint.h>
+ 
+-// The FM broadcast receiver (RDA5807M), 87.0 - 108.0 MHz in 100 kHz steps: frequencies in 100 kHz units (999 is
++// The FM broadcast receiver (RDA5807M), 76.0 - 108.0 MHz in 100 kHz steps: frequencies in 100 kHz units (999 is
+ // 99.9 MHz).
+-#define FM_BROADCAST_FREQ_MIN 870
++#define FM_BROADCAST_FREQ_MIN 760
+ #define FM_BROADCAST_FREQ_MAX 1080
+ #define FM_BROADCAST_RDS_NAME 8  // programme service name, characters
+ #define FM_BROADCAST_RDS_TEXT 64 // radio text, characters

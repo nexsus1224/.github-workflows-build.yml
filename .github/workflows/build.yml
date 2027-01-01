@@ -1,198 +1,90 @@
-name: Build OpenDMR 0.13.4 (20kHz step, FM 76MHz)
+name: Build OpenDMR (20kHz step, FM 76MHz)
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'OpenDMRのバージョン（例: v0.13.5）。空欄なら最新版。main なら開発版'
+        required: false
+        default: ''
+        type: string
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 350
     steps:
+      - name: Choose version
+        id: version
+        env:
+          INPUT: ${{ inputs.version }}
+        run: |
+          ref=$(echo "$INPUT" | tr -d '[:space:]')
+          if [ -z "$ref" ]; then
+            ref=$(git ls-remote --tags --refs https://github.com/va3bpf/OpenDMR 'v*' \
+              | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+(\.[0-9]+)+$' | sort -V | tail -1)
+          fi
+          if [[ "$ref" =~ ^[0-9] ]]; then ref="v$ref"; fi
+          if ! [[ "$ref" =~ ^(main|v[0-9]+(\.[0-9]+)+)$ ]]; then
+            echo "::error::バージョンの指定が正しくありません（例: v0.13.5）"
+            exit 1
+          fi
+          echo "OpenDMR $ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "name=opendmr-${ref#v}-20khz-fm76" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: va3bpf/OpenDMR
-          ref: v0.13.4
+          ref: ${{ steps.version.outputs.ref }}
           submodules: recursive
-      - name: Apply 20 kHz step patch
+      - uses: actions/checkout@v4
+        with:
+          path: _custom
+      # Before the compiler: a patch that no longer fits stops the build here, not an hour later
+      - name: Apply patches
         run: |
-          base64 -d > ../vfo20k.patch <<'END'
-          ZGlmZiAtcnUgYS9PcGVuRE1SLTAuMTMuNC9zcmMvYXBwL2NoYW5uZWxfZGV0YWlscy5jIGIvT3Bl
-          bkRNUi0wLjEzLjQvc3JjL2FwcC9jaGFubmVsX2RldGFpbHMuYwotLS0gYS9PcGVuRE1SLTAuMTMu
-          NC9zcmMvYXBwL2NoYW5uZWxfZGV0YWlscy5jCTIwMjctMDEtMDEgMDE6MjY6MTAuNTQ3Nzc5MTYy
-          ICswOTAwCisrKyBiL09wZW5ETVItMC4xMy40L3NyYy9hcHAvY2hhbm5lbF9kZXRhaWxzLmMJMjAy
-          Ny0wMS0wMSAwMToyNjoxMC42OTI2NjEzNTAgKzA5MDAKQEAgLTQxMiwxNCArNDEyLDkgQEAKICAg
-          ICAgICAgICAgICAgICBzZXRfYml0KCZlZGl0LT5mbGFnNCwgRkxBRzRfQkFORFdJRFRIXzI1Sywg
-          b24pOwogICAgICAgICAgICAgfQogICAgICAgICAgICAgYnJlYWs7Ci0gICAgICAgIGNhc2UgSVRF
-          TV9TVEVQOiB7Ci0gICAgICAgICAgICBpbnQgY291bnQgPSAoaW50KXZmb19zY3JlZW5fc3RlcF9j
-          b3VudChlZGl0KTsKLSAgICAgICAgICAgIGludCBzdGVwID0gKGVkaXQtPnZmb19mbGFnNSA+PiBW
-          Rk9fU1RFUF9TSElGVCkgKyBkaXJlY3Rpb247Ci0KLSAgICAgICAgICAgIHN0ZXAgPSAoc3RlcCA8
-          IDApID8gMCA6ICgoc3RlcCA+PSBjb3VudCkgPyAoY291bnQgLSAxKSA6IHN0ZXApOwotICAgICAg
-          ICAgICAgZWRpdC0+dmZvX2ZsYWc1ID0gKHVpbnQ4X3QpKChlZGl0LT52Zm9fZmxhZzUgJiAweDBG
-          KSB8IChzdGVwIDw8IFZGT19TVEVQX1NISUZUKSk7CisgICAgICAgIGNhc2UgSVRFTV9TVEVQOgor
-          ICAgICAgICAgICAgdmZvX3NjcmVlbl9zdGVwX2NoYW5nZShlZGl0LCBkaXJlY3Rpb24pOwogICAg
-          ICAgICAgICAgYnJlYWs7Ci0gICAgICAgIH0KICAgICAgICAgY2FzZSBJVEVNX1RPVDoKICAgICAg
-          ICAgICAgIHN0ZXBfdmFsdWUoJmVkaXQtPnRvdCwgZGlyZWN0aW9uLCAwLCBUT1RfTUFYKTsKICAg
-          ICAgICAgICAgIGJyZWFrOwpkaWZmIC1ydSBhL09wZW5ETVItMC4xMy40L3NyYy9hcHAvZm1fcmFk
-          aW8uYyBiL09wZW5ETVItMC4xMy40L3NyYy9hcHAvZm1fcmFkaW8uYwotLS0gYS9PcGVuRE1SLTAu
-          MTMuNC9zcmMvYXBwL2ZtX3JhZGlvLmMJMjAyNy0wMS0wMSAwMToyNjoxMC41NDgxNDYxOTIgKzA5
-          MDAKKysrIGIvT3BlbkRNUi0wLjEzLjQvc3JjL2FwcC9mbV9yYWRpby5jCTIwMjctMDEtMDEgMDE6
-          MjY6MTAuNzQzOTA5NTkyICswOTAwCkBAIC0yOCw3ICsyOCw3IEBACiAKIC8qCiAgKiBPcGVuRE1S
-          LCBzY3JlZW46IHRoZSBGTSBicm9hZGNhc3QgcmFkaW8gKHVpRk1SYWRpby5jLCBkb2NzL21hbnVh
-          bCBmbS1yYWRpby5wbmcpOiBhIGNhcmQgd2l0aCB0aGUgZnJlcXVlbmN5Ci0gKiBsYXJnZSBhbmQg
-          dGhlIFJEUyBzdGF0aW9uIG5hbWUsIHRoZSBzaWduYWwgKGRCbSwgZXN0aW1hdGVkLCBhbmQgdGhl
-          IFMgbWV0ZXIncyBiYXIpLCB0aGUgODcgLSAxMDggTUh6IGRpYWwsIHRoZSBSRFMKKyAqIGxhcmdl
-          IGFuZCB0aGUgUkRTIHN0YXRpb24gbmFtZSwgdGhlIHNpZ25hbCAoZEJtLCBlc3RpbWF0ZWQsIGFu
-          ZCB0aGUgUyBtZXRlcidzIGJhciksIHRoZSA3NiAtIDEwOCBNSHogZGlhbCwgdGhlIFJEUwogICog
-          cmFkaW8gdGV4dCwgc3RlcmVvIGluIHRoZSBzdGF0dXMgYmFyLgogICoKICAqICAgcm90YXJ5LCBM
-          RUZUIC8gUklHSFQ6IDEwMCBrSHogc3RlcHM7ICMgLyAqOiBzZWVrIHVwIC8gZG93bjsgZGlnaXRz
-          OiBhIGZyZXF1ZW5jeSAoOTk5IGlzIDk5LjkgTUh6LCAxMDcxIDEwNy4xIE1Ieik7CkBAIC0xNzEs
-          NyArMTcxLDcgQEAKICAgICBmbV9icm9hZGNhc3RfdHVuZSh0byk7CiB9CiAKLS8vIFRoZSBkaWdp
-          dHMgdHlwZWQgc28gZmFyIGFzIGEgZnJlcXVlbmN5OiAzIGRpZ2l0cyAoODcuMCAtIDk5LjkgTUh6
-          KSBvciA0IHN0YXJ0aW5nIHdpdGggMSAoMTAwLjAgLSAxMDguMCBNSHopOworLy8gVGhlIGRpZ2l0
-          cyB0eXBlZCBzbyBmYXIgYXMgYSBmcmVxdWVuY3k6IDMgZGlnaXRzICg3Ni4wIC0gOTkuOSBNSHop
-          IG9yIDQgc3RhcnRpbmcgd2l0aCAxICgxMDAuMCAtIDEwOC4wIE1Ieik7CiAvLyAwIHdoaWxlIG5v
-          dCBjb21wbGV0ZQogc3RhdGljIHVpbnQxNl90IGVudGVyZWRfZnJlcXVlbmN5KHZvaWQpCiB7CkBA
-          IC0xOTAsOCArMTkwLDggQEAKIHsKICAgICB1aW50MTZfdCBlbnRlcmVkOwogCi0gICAgaWYgKChk
-          aWdpdF9jb3VudCA9PSAwKSAmJiAoZGlnaXQgIT0gOCkgJiYgKGRpZ2l0ICE9IDkpICYmIChkaWdp
-          dCAhPSAxKSkgewotICAgICAgICB1aV9rZXlfYmVlcChTT1VORF9FUlJPUik7IC8vIGEgZnJlcXVl
-          bmN5IHN0YXJ0cyB3aXRoIDgsIDkgb3IgMQorICAgIGlmICgoZGlnaXRfY291bnQgPT0gMCkgJiYg
-          KGRpZ2l0ICE9IDcpICYmIChkaWdpdCAhPSA4KSAmJiAoZGlnaXQgIT0gOSkgJiYgKGRpZ2l0ICE9
-          IDEpKSB7CisgICAgICAgIHVpX2tleV9iZWVwKFNPVU5EX0VSUk9SKTsgLy8gYSBmcmVxdWVuY3kg
-          c3RhcnRzIHdpdGggNywgOCwgOSBvciAxCiAgICAgICAgIHJldHVybjsKICAgICB9CiAgICAgZGln
-          aXRzW2RpZ2l0X2NvdW50KytdID0gKGNoYXIpKCcwJyArIGRpZ2l0KTsKZGlmZiAtcnUgYS9PcGVu
-          RE1SLTAuMTMuNC9zcmMvYXBwL3Zmb19zY3JlZW4uYyBiL09wZW5ETVItMC4xMy40L3NyYy9hcHAv
-          dmZvX3NjcmVlbi5jCi0tLSBhL09wZW5ETVItMC4xMy40L3NyYy9hcHAvdmZvX3NjcmVlbi5jCTIw
-          MjctMDEtMDEgMDE6MjY6MTAuNTQ4OTU4NTY2ICswOTAwCisrKyBiL09wZW5ETVItMC4xMy40L3Ny
-          Yy9hcHAvdmZvX3NjcmVlbi5jCTIwMjctMDEtMDEgMDE6MjY6MTAuNjkyNjkxNTc4ICswOTAwCkBA
-          IC0xMzYsMTIgKzEzNiwxNSBAQAogCiAvLyBUaGUgc2FtZSBpbmRleCBtZWFucyBhbm90aGVyIHN0
-          ZXAgaW4gVVNCIGFuZCBMU0I6IHRoZWlycyBzdGFydCBhdCAxMDAgSHosIHRvIHR1bmUgYSB2b2lj
-          ZSBpbiAoIzQ3MSkuIDguMzMga0h6IGxhc3QKIC8vICgjNjM2LCB0aGUgc3RvcmVkIGluZGV4ZXMg
-          a2VwdCk7IFVTQiBhbmQgTFNCIGhhdmUgbm8gOXRoCi1zdGF0aWMgY29uc3QgdWludDE2X3Qgc3Rl
-          cHNbVkZPX1NDUkVFTl9TVEVQU10gPSB7MjUwLCA1MDAsIDYyNSwgMTAwMCwgMTI1MCwgMjUwMCwg
-          MzAwMCwgNTAwMCwgUkFESU9fU1RFUF84SzMzfTsKLXN0YXRpYyBjb25zdCB1aW50MTZfdCBzc2Jf
-          c3RlcHNbVkZPX1NDUkVFTl9TVEVQUyAtIDFdID0gezEwLCA1MCwgMTAwLCAyNTAsIDUwMCwgNjI1
-          LCA5MDAsIDEwMDB9OworLy8gbm9yIDEwdGguIDIwIGtIeiBpcyBzdG9yZWQgbGFzdCAoaW5kZXgg
-          OSkgYW5kIG9mZmVyZWQgYmV0d2VlbiAxMi41IGFuZCAyNSAoc3RlcF9vcmRlcikKK3N0YXRpYyBj
-          b25zdCB1aW50MTZfdCBzdGVwc1tWRk9fU0NSRUVOX1NURVBTXSA9IHsyNTAsIDUwMCwgNjI1LCAx
-          MDAwLCAxMjUwLCAyNTAwLCAzMDAwLCA1MDAwLCBSQURJT19TVEVQXzhLMzMsIDIwMDB9Oworc3Rh
-          dGljIGNvbnN0IHVpbnQxNl90IHNzYl9zdGVwc1tdID0gezEwLCA1MCwgMTAwLCAyNTAsIDUwMCwg
-          NjI1LCA5MDAsIDEwMDB9OworI2RlZmluZSBTU0JfU1RFUFMgKChpbnQpKHNpemVvZihzc2Jfc3Rl
-          cHMpIC8gc2l6ZW9mKHNzYl9zdGVwc1swXSkpKQorc3RhdGljIGNvbnN0IHVpbnQ4X3Qgc3RlcF9v
-          cmRlcltWRk9fU0NSRUVOX1NURVBTXSA9IHswLCAxLCAyLCAzLCA0LCA5LCA1LCA2LCA3LCA4fTsK
-          IAogdW5zaWduZWQgdmZvX3NjcmVlbl9zdGVwX2NvdW50KGNvbnN0IGNvZGVwbHVnX2NoYW5uZWxf
-          dCAqdikKIHsKLSAgICByZXR1cm4gY29kZXBsdWdfbW9kZV9pc19zc2Iodi0+bW9kZSkgPyAoVkZP
-          X1NDUkVFTl9TVEVQUyAtIDEpIDogVkZPX1NDUkVFTl9TVEVQUzsKKyAgICByZXR1cm4gY29kZXBs
-          dWdfbW9kZV9pc19zc2Iodi0+bW9kZSkgPyBTU0JfU1RFUFMgOiBWRk9fU0NSRUVOX1NURVBTOwog
-          fQogCiB1bnNpZ25lZCB2Zm9fc2NyZWVuX3N0ZXBfb2YoY29uc3QgY29kZXBsdWdfY2hhbm5lbF90
-          ICp2KQpAQCAtMTQ5LDExICsxNTIsMzEgQEAKICAgICB1bnNpZ25lZCBpbmRleCA9ICh2LT52Zm9f
-          ZmxhZzUgPj4gVkZPX1NURVBfU0hJRlQpICUgVkZPX1NDUkVFTl9TVEVQUzsKIAogICAgIGlmIChj
-          b2RlcGx1Z19tb2RlX2lzX3NzYih2LT5tb2RlKSkgewotICAgICAgICByZXR1cm4gc3NiX3N0ZXBz
-          WyhpbmRleCA8IChWRk9fU0NSRUVOX1NURVBTIC0gMSkpID8gaW5kZXggOiAoVkZPX1NDUkVFTl9T
-          VEVQUyAtIDIpXTsKKyAgICAgICAgcmV0dXJuIHNzYl9zdGVwc1soaW5kZXggPCBTU0JfU1RFUFMp
-          ID8gaW5kZXggOiAoU1NCX1NURVBTIC0gMSldOwogICAgIH0KICAgICByZXR1cm4gc3RlcHNbaW5k
-          ZXhdOwogfQogCit2b2lkIHZmb19zY3JlZW5fc3RlcF9jaGFuZ2UoY29kZXBsdWdfY2hhbm5lbF90
-          ICp2LCBpbnQgZGlyZWN0aW9uKQoreworICAgIGludCBpbmRleCA9IChpbnQpKCh2LT52Zm9fZmxh
-          ZzUgPj4gVkZPX1NURVBfU0hJRlQpICUgVkZPX1NDUkVFTl9TVEVQUyk7CisgICAgaW50IGNvdW50
-          ID0gKGludCl2Zm9fc2NyZWVuX3N0ZXBfY291bnQodik7CisgICAgYm9vbCBzc2IgPSBjb2RlcGx1
-          Z19tb2RlX2lzX3NzYih2LT5tb2RlKTsKKyAgICBpbnQgcG9zaXRpb24gPSAwOworCisgICAgaWYg
-          KHNzYikgeworICAgICAgICBwb3NpdGlvbiA9IChpbmRleCA8IGNvdW50KSA/IGluZGV4IDogKGNv
-          dW50IC0gMSk7CisgICAgfSBlbHNlIHsKKyAgICAgICAgd2hpbGUgKHN0ZXBfb3JkZXJbcG9zaXRp
-          b25dICE9IGluZGV4KSB7CisgICAgICAgICAgICBwb3NpdGlvbisrOworICAgICAgICB9CisgICAg
-          fQorICAgIHBvc2l0aW9uICs9IGRpcmVjdGlvbjsKKyAgICBwb3NpdGlvbiA9IChwb3NpdGlvbiA8
-          IDApID8gMCA6ICgocG9zaXRpb24gPj0gY291bnQpID8gKGNvdW50IC0gMSkgOiBwb3NpdGlvbik7
-          CisgICAgaW5kZXggPSBzc2IgPyBwb3NpdGlvbiA6IHN0ZXBfb3JkZXJbcG9zaXRpb25dOworICAg
-          IHYtPnZmb19mbGFnNSA9ICh1aW50OF90KSgodi0+dmZvX2ZsYWc1ICYgMHgwRikgfCAoaW5kZXgg
-          PDwgVkZPX1NURVBfU0hJRlQpKTsKK30KKwogdWludDMyX3QgdmZvX3NjcmVlbl9zdGVwX2ZyZXF1
-          ZW5jeShjb25zdCBjb2RlcGx1Z19jaGFubmVsX3QgKnYsIHVpbnQzMl90IGZyZXF1ZW5jeSwgaW50
-          IHN0ZXBzX2NvdW50KQogewogICAgIHVuc2lnbmVkIHN0ZXAgPSB2Zm9fc2NyZWVuX3N0ZXBfb2Yo
-          dik7CkBAIC0xMzQ2LDEyICsxMzY5LDggQEAKIHN0YXRpYyB2b2lkIG1lbnVfc3RlcF9jaGFuZ2Uo
-          aW50IGRpcmVjdGlvbiwgdWludDhfdCBtb2RpZmllcnMpCiB7CiAgICAgY29kZXBsdWdfY2hhbm5l
-          bF90ICp2ID0gdmZvKCk7Ci0gICAgaW50IGNvdW50ID0gKGludCl2Zm9fc2NyZWVuX3N0ZXBfY291
-          bnQodik7Ci0gICAgaW50IHN0ZXAgPSAoaW50KSgodi0+dmZvX2ZsYWc1ID4+IFZGT19TVEVQX1NI
-          SUZUKSAlIFZGT19TQ1JFRU5fU1RFUFMpICsgZGlyZWN0aW9uOwotCiAgICAgKHZvaWQpbW9kaWZp
-          ZXJzOwotICAgIHN0ZXAgPSAoc3RlcCA8IDApID8gMCA6ICgoc3RlcCA+PSBjb3VudCkgPyAoY291
-          bnQgLSAxKSA6IHN0ZXApOwotICAgIHYtPnZmb19mbGFnNSA9ICh1aW50OF90KSgodi0+dmZvX2Zs
-          YWc1ICYgMHgwRikgfCAoc3RlcCA8PCBWRk9fU1RFUF9TSElGVCkpOworICAgIHZmb19zY3JlZW5f
-          c3RlcF9jaGFuZ2UodiwgZGlyZWN0aW9uKTsKICAgICBjaGFuZ2VkKCk7CiB9CiAKZGlmZiAtcnUg
-          YS9PcGVuRE1SLTAuMTMuNC9zcmMvYXBwL3Zmb19zY3JlZW4uaCBiL09wZW5ETVItMC4xMy40L3Ny
-          Yy9hcHAvdmZvX3NjcmVlbi5oCi0tLSBhL09wZW5ETVItMC4xMy40L3NyYy9hcHAvdmZvX3NjcmVl
-          bi5oCTIwMjctMDEtMDEgMDE6MjY6MTAuNTQ4OTg3NTc3ICswOTAwCisrKyBiL09wZW5ETVItMC4x
-          My40L3NyYy9hcHAvdmZvX3NjcmVlbi5oCTIwMjctMDEtMDEgMDE6MjY6MTAuNjkyNzExNTUyICsw
-          OTAwCkBAIC00NCwxMiArNDQsMTQgQEAKICNkZWZpbmUgVkZPX1NDUkVFTl9NRU5VX0NIQU5ORUwg
-          MzYKIAogLy8gVGhlIHN0ZXAgb2YgYSBWRk8gb3IgY2hhbm5lbDogaW5kZXggKHZmb19mbGFnNSA+
-          PiA0KSBpbnRvIHRoZSBzdGVwcyAoVkZPX0ZSRVFfU1RFUF9UQUJMRSk7IFVTQiBhbmQgTFNCIHRo
-          ZWlyIG93bgotI2RlZmluZSBWRk9fU0NSRUVOX1NURVBTIDkKLS8vIGluIDEwIEh6OiAyLjUgLSA1
-          MCBrSHogYW5kIDguMzMgKFJBRElPX1NURVBfOEszMyksIFVTQiAvIExTQiAwLjEgLSAxMCBrSHoK
-          KyNkZWZpbmUgVkZPX1NDUkVFTl9TVEVQUyAxMAorLy8gaW4gMTAgSHo6IDIuNSAtIDUwIGtIeiwg
-          OC4zMyAoUkFESU9fU1RFUF84SzMzKSBhbmQgMjAsIFVTQiAvIExTQiAwLjEgLSAxMCBrSHoKIHVu
-          c2lnbmVkIHZmb19zY3JlZW5fc3RlcF9vZihjb25zdCBjb2RlcGx1Z19jaGFubmVsX3QgKnYpOwot
-          dW5zaWduZWQgdmZvX3NjcmVlbl9zdGVwX2NvdW50KGNvbnN0IGNvZGVwbHVnX2NoYW5uZWxfdCAq
-          dik7IC8vIHRoZSBzdGVwcyBpdHMgbW9kZSBvZmZlcnMgKFVTQiAvIExTQjogb25lIGxlc3MpCit1
-          bnNpZ25lZCB2Zm9fc2NyZWVuX3N0ZXBfY291bnQoY29uc3QgY29kZXBsdWdfY2hhbm5lbF90ICp2
-          KTsgLy8gdGhlIHN0ZXBzIGl0cyBtb2RlIG9mZmVycyAoVVNCIC8gTFNCOiA4KQogLy8gZnJlcXVl
-          bmN5IG1vdmVkIGJ5IHN0ZXBzIG9mIHRoZSBjaGFubmVsJ3Mgc3RlcDsgOC4zMyBrSHo6IGZyb20g
-          dGhlIGNoYW5uZWwgbnVtYmVycywgYSBmcmVxdWVuY3kgYmV0d2VlbiB0d28gZmlyc3QKIC8vIHRv
-          IHRoZSBuZXh0IG9uZSB0aGF0IHdheQorLy8gdGhlIHN0ZXAgaW5kZXggbW92ZWQgaW4gbWVudSBv
-          cmRlciAoMjAga0h6IGJldHdlZW4gMTIuNSBhbmQgMjUpLCBzdG9wcGluZyBhdCB0aGUgZW5kcwor
-          dm9pZCB2Zm9fc2NyZWVuX3N0ZXBfY2hhbmdlKGNvZGVwbHVnX2NoYW5uZWxfdCAqdiwgaW50IGRp
-          cmVjdGlvbik7CiB1aW50MzJfdCB2Zm9fc2NyZWVuX3N0ZXBfZnJlcXVlbmN5KGNvbnN0IGNvZGVw
-          bHVnX2NoYW5uZWxfdCAqdiwgdWludDMyX3QgZnJlcXVlbmN5LCBpbnQgc3RlcHMpOwogdm9pZCB2
-          Zm9fc2NyZWVuX3N0ZXBfbW9kZV9jaGFuZ2VkKGNvZGVwbHVnX2NoYW5uZWxfdCAqdiwgdWludDhf
-          dCBvbGRfbW9kZSk7IC8vIHRvIG9yIGZyb20gVVNCIC8gTFNCOiB0aGUgZmlyc3Qgc3RlcAogCmRp
-          ZmYgLXJ1IGEvT3BlbkRNUi0wLjEzLjQvc3JjL3NlcnZpY2VzL2ZtX2Jyb2FkY2FzdC5jIGIvT3Bl
-          bkRNUi0wLjEzLjQvc3JjL3NlcnZpY2VzL2ZtX2Jyb2FkY2FzdC5jCi0tLSBhL09wZW5ETVItMC4x
-          My40L3NyYy9zZXJ2aWNlcy9mbV9icm9hZGNhc3QuYwkyMDI3LTAxLTAxIDAxOjI2OjEwLjU1MzU0
-          ODgxMSArMDkwMAorKysgYi9PcGVuRE1SLTAuMTMuNC9zcmMvc2VydmljZXMvZm1fYnJvYWRjYXN0
-          LmMJMjAyNy0wMS0wMSAwMToyNjoxMC43NDMyODA0NTQgKzA5MDAKQEAgLTYwLDkgKzYwLDEwIEBA
-          CiAjZGVmaW5lIENUUkxfRU5BQkxFICAgICAweDAwMDEKICNkZWZpbmUgQ1RSTF9PTiAgICAgICAg
-          IChDVFJMX0RISVogfCBDVFJMX1JEU19FTiB8IENUUkxfTkVXX01FVEhPRCB8IENUUkxfRU5BQkxF
-          KSAvLyAzMi43Njgga0h6IGNsb2NrOiBDTEtfTU9ERSAwMDAKIAotLy8gUkVHX0NIQU5ORUw6IGNo
-          YW5uZWwgaW4gYml0cyAxNSAtIDYsIFRVTkU7IGJhbmQgODcgLSAxMDggTUh6ICgwMCksIDEwMCBr
-          SHogc3BhY2luZyAoMDApCisvLyBSRUdfQ0hBTk5FTDogY2hhbm5lbCBpbiBiaXRzIDE1IC0gNiwg
-          VFVORTsgYmFuZCA3NiAtIDEwOCBNSHogKDEwLCBiaXRzIDMgLSAyKSwgMTAwIGtIeiBzcGFjaW5n
-          ICgwMCkKICNkZWZpbmUgQ0hBTk5FTF9TSElGVCA2CiAjZGVmaW5lIENIQU5ORUxfVFVORSAgMHgw
-          MDEwCisjZGVmaW5lIENIQU5ORUxfQkFORCAgMHgwMDA4CiAvLyBSRUdfVk9MVU1FOiBMTkFQIGlu
-          cHV0ICh0aGUgYW50ZW5uYSBpcyB0aGVyZSksIHZvbHVtZSAxNSAodGhlIHZvbHVtZSBrbm9iIGRv
-          ZXMgdGhlIHJlc3QpCiAjZGVmaW5lIFZPTFVNRV9WQUxVRSAweDg4OEYKIC8vIFJFR19TVEFUVVMK
-          QEAgLTM0Nyw3ICszNDgsNyBAQAogICAgIH0KICAgICBmcmVxdWVuY3kgPSB0bzsKICAgICByZHNf
-          Y2xlYXIoKTsKLSAgICBjaGlwX3dyaXRlKFJFR19DSEFOTkVMLCAoKHRvIC0gRk1fQlJPQURDQVNU
-          X0ZSRVFfTUlOKSA8PCBDSEFOTkVMX1NISUZUKSB8IENIQU5ORUxfVFVORSk7CisgICAgY2hpcF93
-          cml0ZShSRUdfQ0hBTk5FTCwgKCh0byAtIEZNX0JST0FEQ0FTVF9GUkVRX01JTikgPDwgQ0hBTk5F
-          TF9TSElGVCkgfCBDSEFOTkVMX1RVTkUgfCBDSEFOTkVMX0JBTkQpOwogfQogCiB2b2lkIGZtX2Jy
-          b2FkY2FzdF9zZWVrKGJvb2wgdXApCmRpZmYgLXJ1IGEvT3BlbkRNUi0wLjEzLjQvc3JjL3NlcnZp
-          Y2VzL2ZtX2Jyb2FkY2FzdC5oIGIvT3BlbkRNUi0wLjEzLjQvc3JjL3NlcnZpY2VzL2ZtX2Jyb2Fk
-          Y2FzdC5oCi0tLSBhL09wZW5ETVItMC4xMy40L3NyYy9zZXJ2aWNlcy9mbV9icm9hZGNhc3QuaAky
-          MDI3LTAxLTAxIDAxOjI2OjEwLjU1MzU2Mzg5OSArMDkwMAorKysgYi9PcGVuRE1SLTAuMTMuNC9z
-          cmMvc2VydmljZXMvZm1fYnJvYWRjYXN0LmgJMjAyNy0wMS0wMSAwMToyNjoxMC43NDE1NzA0ODgg
-          KzA5MDAKQEAgLTMyLDkgKzMyLDkgQEAKICNpbmNsdWRlIDxzdGRib29sLmg+CiAjaW5jbHVkZSA8
-          c3RkaW50Lmg+CiAKLS8vIFRoZSBGTSBicm9hZGNhc3QgcmVjZWl2ZXIgKFJEQTU4MDdNKSwgODcu
-          MCAtIDEwOC4wIE1IeiBpbiAxMDAga0h6IHN0ZXBzOiBmcmVxdWVuY2llcyBpbiAxMDAga0h6IHVu
-          aXRzICg5OTkgaXMKKy8vIFRoZSBGTSBicm9hZGNhc3QgcmVjZWl2ZXIgKFJEQTU4MDdNKSwgNzYu
-          MCAtIDEwOC4wIE1IeiBpbiAxMDAga0h6IHN0ZXBzOiBmcmVxdWVuY2llcyBpbiAxMDAga0h6IHVu
-          aXRzICg5OTkgaXMKIC8vIDk5LjkgTUh6KS4KLSNkZWZpbmUgRk1fQlJPQURDQVNUX0ZSRVFfTUlO
-          IDg3MAorI2RlZmluZSBGTV9CUk9BRENBU1RfRlJFUV9NSU4gNzYwCiAjZGVmaW5lIEZNX0JST0FE
-          Q0FTVF9GUkVRX01BWCAxMDgwCiAjZGVmaW5lIEZNX0JST0FEQ0FTVF9SRFNfTkFNRSA4ICAvLyBw
-          cm9ncmFtbWUgc2VydmljZSBuYW1lLCBjaGFyYWN0ZXJzCiAjZGVmaW5lIEZNX0JST0FEQ0FTVF9S
-          RFNfVEVYVCA2NCAvLyByYWRpbyB0ZXh0LCBjaGFyYWN0ZXJzCg==
-          END
-          git apply -p2 ../vfo20k.patch
-      - uses: actions/cache@v4
+          failed=0
+          for patch in _custom/patches/*.patch; do
+            echo "== $patch"
+            if ! git apply -v "$patch"; then
+              echo "::error::$(basename "$patch") がこのバージョンに当たりません。パッチの修正が必要です"
+              failed=1
+            fi
+          done
+          exit $failed
+      - uses: actions/cache/restore@v4
         id: toolchain
         with:
           path: ~/csky-gnu
           key: csky-${{ hashFiles('tools/toolchain/**') }}
-      - name: Build compiler (first run only)
+      - name: Build compiler (only when not cached)
         if: steps.toolchain.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential texinfo bison flex libgmp-dev libmpfr-dev libmpc-dev wget xz-utils
           bash tools/toolchain/build.sh
+      # Saved at once, so that a failing firmware build does not lose the compiler
+      - uses: actions/cache/save@v4
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        with:
+          path: ~/csky-gnu
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
       - name: Build firmware
+        env:
+          REF: ${{ steps.version.outputs.ref }}
         run: |
           make -C src CROSS="$HOME/csky-gnu/bin/csky-elfabiv2-"
           test -s src/build/opendmr.bin
           test -s src/build/opendmr_data.bin
+          {
+            echo "### OpenDMR $REF ($(git rev-parse --short HEAD))"
+            echo '```'
+            (cd src/build && sha256sum opendmr.bin opendmr_data.bin)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: opendmr-0.13.4-20khz-fm76-v2
+          name: ${{ steps.version.outputs.name }}
           path: |
             src/build/opendmr.bin
             src/build/opendmr_data.bin
